@@ -14,6 +14,8 @@ pub struct Settings {
     /// Default subtitle language (ISO 639-1).
     pub language: String,
     pub google_translate_api_key: String,
+    /// Gemini API key: second translation source when the free Google endpoint is rate-limited.
+    pub gemini_api_key: String,
     /// Email sent to MyMemory (fallback translator) to raise its daily quota.
     pub mymemory_email: String,
     /// Target language for translated subtitles (ISO 639-1).
@@ -58,6 +60,7 @@ impl Default for Settings {
             subdl_api_key: String::new(),
             language: "en".into(),
             google_translate_api_key: String::new(),
+            gemini_api_key: String::new(),
             mymemory_email: String::new(),
             translate_to: "ru".into(),
             videos_dir: String::new(),

@@ -163,6 +163,25 @@ function onKeydown(e: KeyboardEvent) {
           </div>
         </div>
 
+        <h3 class="group">Gemini</h3>
+        <div class="field">
+          <label for="s-gemini">API key</label>
+          <div>
+            <input
+              id="s-gemini"
+              v-model="form.geminiApiKey"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Optional"
+            />
+            <p class="hint">
+              Second translation source, used when the free Google endpoint is rate-limited (429). The subtitles are split
+              into parts by total length and translated part by part. Get a key at aistudio.google.com → API keys.
+            </p>
+          </div>
+        </div>
+
         <h3 class="group">MyMemory fallback</h3>
         <div class="field">
           <label for="s-mm">Email</label>

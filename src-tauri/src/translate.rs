@@ -3,6 +3,9 @@
 //! - `GoogleTranslate`: official Cloud Translation v2, needs an API key.
 //! - `GoogleTranslateFree`: the keyless `translate.googleapis.com` endpoint used by
 //!   browser extensions. Unofficial and rate-limited; fine for personal use only.
+//! - `Gemini`: Google Gemini API (needs a key). Subtitles are split into chunks sized
+//!   from the total text length and translated chunk by chunk; used as the second source
+//!   when the free Google endpoint answers 429.
 //! - `MyMemory`: keyless api.mymemory.translated.net, small daily quota; used as a
 //!   fallback when the free Google endpoint is blocked (see `WithFallback`).
 
@@ -136,6 +139,100 @@ impl Translator for GoogleTranslateFree {
         }
         Ok(out)
     }
+}
+
+pub struct Gemini {
+    client: Client,
+    api_key: String,
+}
+
+const GEMINI_MODEL: &str = "gemini-2.5-flash";
+/// Upper bound for the text of one request, and for the cues in it.
+const GEMINI_CHUNK_CHARS: usize = 8_000;
+const GEMINI_MAX_CUES: usize = 250;
+const GEMINI_ATTEMPTS: u32 = 3;
+
+impl Gemini {
+    pub fn new(api_key: String) -> Self {
+        Self { client: Client::new(), api_key }
+    }
+
+    /// One request; the model must return a JSON array with one string per input line.
+    async fn translate_chunk(&self, chunk: &[String], target: &str) -> Result<Vec<String>> {
+        let prompt = format!(
+            "Translate these movie subtitle lines into the language with ISO 639-1 code \"{target}\". \
+             The input is a JSON array of {} strings. Return a JSON array of exactly {} strings: \
+             the translation of each line, in the same order. Keep the meaning and tone natural for \
+             spoken dialogue, keep line breaks (\\n) and formatting, never merge or split lines, \
+             and do not add comments.\n\n{}",
+            chunk.len(),
+            chunk.len(),
+            serde_json::to_string(chunk)?
+        );
+        let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent");
+        let mut last_err = msg("Gemini failed");
+        for attempt in 0..GEMINI_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(std::time::Duration::from_secs(2u64 << attempt)).await;
+            }
+            let resp = self
+                .client
+                .post(&url)
+                .header("x-goog-api-key", &self.api_key)
+                .json(&json!({
+                    "contents": [{ "parts": [{ "text": prompt }] }],
+                    "generationConfig": {
+                        "temperature": 0.2,
+                        "responseMimeType": "application/json",
+                        "responseSchema": { "type": "ARRAY", "items": { "type": "STRING" } }
+                    }
+                }))
+                .send()
+                .await?;
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                last_err = msg(format!("Gemini failed ({status}): {}", body.chars().take(300).collect::<String>()));
+                // Only rate limits and server errors are worth retrying.
+                if status.as_u16() == 429 || status.is_server_error() {
+                    continue;
+                }
+                return Err(last_err);
+            }
+            let body: serde_json::Value = resp.json().await?;
+            let text = body["candidates"][0]["content"]["parts"][0]["text"].as_str().unwrap_or_default();
+            match serde_json::from_str::<Vec<String>>(text) {
+                Ok(lines) if lines.len() == chunk.len() => return Ok(lines),
+                Ok(lines) => {
+                    last_err = msg(format!("Gemini returned {} lines instead of {}", lines.len(), chunk.len()))
+                }
+                Err(_) => last_err = msg("Gemini returned an unexpected response"),
+            }
+        }
+        Err(last_err)
+    }
+}
+
+#[async_trait]
+impl Translator for Gemini {
+    async fn translate(&self, texts: &[String], target: &str) -> Result<Vec<String>> {
+        let mut out = Vec::with_capacity(texts.len());
+        for chunk in balanced_chunks(texts, GEMINI_CHUNK_CHARS, GEMINI_MAX_CUES) {
+            out.extend(self.translate_chunk(chunk, target).await?);
+        }
+        Ok(out)
+    }
+}
+
+/// Splits `texts` into the fewest chunks that respect both limits, then evens them out:
+/// the chunk count comes from the total length, so a short file is a single request.
+fn balanced_chunks(texts: &[String], max_chars: usize, max_cues: usize) -> Vec<&[String]> {
+    let total: usize = texts.iter().map(|t| t.len()).sum();
+    let count = total.div_ceil(max_chars).max(texts.len().div_ceil(max_cues)).max(1);
+    // Slightly under the even share so rounding never pushes us past `count` chunks by much.
+    let per_chunk_chars = total.div_ceil(count).max(1);
+    let per_chunk_cues = texts.len().div_ceil(count).max(1);
+    batches_with(texts, per_chunk_cues, per_chunk_chars)
 }
 
 pub struct MyMemory {
@@ -272,6 +369,24 @@ mod tests {
         let sizes: Vec<usize> = batches(&big).iter().map(|b| b.len()).collect();
         assert_eq!(sizes, [2, 2, 1]);
         assert!(batches(&[]).is_empty());
+    }
+
+    #[test]
+    fn chunk_count_follows_text_length() {
+        let short: Vec<String> = (0..10).map(|_| "x".repeat(100)).collect();
+        assert_eq!(balanced_chunks(&short, 8_000, 250).len(), 1);
+
+        // 40k chars -> 5 chunks of ~8k.
+        let long: Vec<String> = (0..400).map(|_| "x".repeat(100)).collect();
+        let chunks = balanced_chunks(&long, 8_000, 250);
+        assert!(chunks.len() >= 5 && chunks.len() <= 6, "{}", chunks.len());
+        assert_eq!(chunks.iter().map(|c| c.len()).sum::<usize>(), 400);
+        assert!(chunks.iter().all(|c| c.iter().map(|t| t.len()).sum::<usize>() <= 8_000));
+
+        // Many tiny cues are bounded by the cue limit.
+        let tiny: Vec<String> = (0..600).map(|_| "x".into()).collect();
+        assert_eq!(balanced_chunks(&tiny, 8_000, 250).len(), 3);
+        assert!(balanced_chunks(&[], 8_000, 250).is_empty());
     }
 
     /// Hits the real endpoint: `cargo test -- --ignored free_translate`.
