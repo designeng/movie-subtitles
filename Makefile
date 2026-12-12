@@ -7,16 +7,16 @@
 # make install-local         — build the app from source and install it into /Applications (macOS)
 # make release               — bump patch (0.1.0 → 0.1.1), commit, tag and push
 # make release VERSION=0.2.0 — same, with an explicit version
-# Lazy (=) so node is only needed by `make release`, not by install/open.
-CURRENT = $(shell node -p "require('./src-tauri/tauri.conf.json').version")
-VERSION ?= $(shell node -p "'$(CURRENT)'.split('.').map((n, i) => i == 2 ? +n + 1 : n).join('.')")
+# Lazy (=) so these are only evaluated when needed. No node required.
+CURRENT = $(shell sed -n -E 's/^[[:space:]]*"version": "([^"]+)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+VERSION ?= $(shell echo '$(CURRENT)' | awk -F. 'NF == 3 { printf "%d.%d.%d", $$1, $$2, $$3 + 1 }')
 TAG = v$(VERSION)
 
 dev:
 	pnpm tauri dev
 
 release:
-	@test -n "$(strip $(VERSION))" || { echo "VERSION is empty: could not read the current version via node. Is node on PATH?"; exit 1; }
+	@test -n "$(strip $(VERSION))" || { echo "VERSION is empty: could not read the current version from src-tauri/tauri.conf.json"; exit 1; }
 	@test -z "$$(git status --porcelain)" || { echo "Working tree is not clean"; exit 1; }
 	@! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null || { echo "Tag $(TAG) already exists"; exit 1; }
 	sed -i '' -E '1,10s/"version": "[^"]*"/"version": "$(VERSION)"/' package.json src-tauri/tauri.conf.json
