@@ -517,6 +517,8 @@ const hasSubtitleKeys = computed(() => !!settings.value && (!!settings.value.ope
         v-model:mode="subtitleMode"
         :default-language="settings.language"
         :translate-to="settings.translateTo"
+        :translate-engine="settings.translateEngine"
+        :gemini-configured="!!settings.geminiApiKey.trim()"
         :translations="translations"
         @loaded="onSubtitlesLoaded"
         @removed="onSubtitlesRemoved"

@@ -14,6 +14,9 @@ const props = defineProps<{
   offsetMs: number;
   defaultLanguage: string;
   translateTo: string;
+  /** Engine chosen in Settings, and whether a Gemini key is set (without one Google is used). */
+  translateEngine: "gemini" | "google";
+  geminiConfigured: boolean;
   translations: string[] | null;
 }>();
 const mode = defineModel<SubtitleMode>("mode", { required: true });
@@ -200,6 +203,17 @@ const providerName = (p: string) => (p === "subdl" ? "SubDL" : "OpenSubtitles");
 
 // --- Translation -----------------------------------------------------------
 
+const engineLabel = computed(() => {
+  if (props.translateEngine === "gemini" && props.geminiConfigured) return "Gemini";
+  return "Google Translate";
+});
+const engineTitle = computed(() =>
+  props.translateEngine === "gemini" && !props.geminiConfigured
+    ? "Gemini is selected, but no API key is set: Google Translate is used instead"
+    : props.translateEngine === "gemini"
+      ? "Translation engine (falls back to Google Translate if Gemini fails)"
+      : "Translation engine",
+);
 const target = ref(props.translateTo);
 const translating = ref(false);
 const translateError = ref("");
@@ -387,6 +401,7 @@ defineExpose({
             {{ translating ? "Translating" : "Translate" }}
           </button>
         </div>
+        <div class="engine" :title="engineTitle">Engine: {{ engineLabel }}</div>
         <Segmented v-if="translations" v-model="mode" :options="modes" block aria-label="Subtitle language (T)" />
         <div v-if="translateError" class="notice error">
           <Icon name="alert" :size="14" />
@@ -647,6 +662,10 @@ section {
 }
 .translate .row {
   font-size: var(--fs-sm);
+}
+.translate .engine {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
 }
 .filter-row {
   display: flex;
