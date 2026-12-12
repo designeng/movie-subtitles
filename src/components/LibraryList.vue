@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Menu } from "@tauri-apps/api/menu";
-import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { computed, nextTick, ref } from "vue";
 import { api, type LibraryEntry } from "../api";
 import { hasMod, isMac, revealLabel } from "../platform";
 import { formatTime } from "../subtitles";
 import Icon from "./ui/Icon.vue";
+import Modal from "./ui/Modal.vue";
 
 const props = defineProps<{ entries: LibraryEntry[]; selectedId: string | null; sizes: Record<string, number> | null }>();
 const emit = defineEmits<{ select: [entry: LibraryEntry]; deleted: [id: string, title: string]; error: [message: string] }>();
@@ -39,17 +39,27 @@ async function reveal(entry: LibraryEntry) {
   }
 }
 
-async function remove(entry: LibraryEntry) {
-  const confirmed = await ask(
-    `The video file, any partial downloads and the subtitles will be removed from disk. This can't be undone.`,
-    { title: `Delete “${entry.title}”?`, kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" },
-  );
-  if (!confirmed) return;
+/** The movie awaiting delete confirmation, and the one being deleted right now. */
+const pendingDelete = ref<LibraryEntry | null>(null);
+const deletingId = ref<string | null>(null);
+
+function remove(entry: LibraryEntry) {
+  if (deletingId.value) return;
+  pendingDelete.value = entry;
+}
+
+async function confirmDelete() {
+  const entry = pendingDelete.value;
+  if (!entry) return;
+  pendingDelete.value = null;
+  deletingId.value = entry.id;
   try {
     await api.deleteEntry(entry.id);
     emit("deleted", entry.id, entry.title);
   } catch (e) {
-    emit("error", String(e));
+    emit("error", `Could not delete “${entry.title}”: ${e}`);
+  } finally {
+    deletingId.value = null;
   }
 }
 
@@ -132,13 +142,14 @@ async function onKeydown(e: KeyboardEvent) {
         :data-id="entry.id"
         role="option"
         :aria-selected="entry.id === selectedId"
-        :class="{ selected: entry.id === selectedId }"
+        :class="{ selected: entry.id === selectedId, deleting: entry.id === deletingId }"
         @click="emit('select', entry)"
         @contextmenu.prevent="onContextMenu(entry)"
       >
         <div class="info">
           <div class="title truncate" :title="entry.title">{{ entry.title }}</div>
-          <div class="meta">
+          <div v-if="entry.id === deletingId" class="meta"><span class="spinner" /> <span>Deleting…</span></div>
+          <div v-else class="meta">
             <span
               class="subs"
               :class="{ on: entry.subtitleLabel }"
@@ -168,10 +179,23 @@ async function onKeydown(e: KeyboardEvent) {
         </button>
       </li>
     </ul>
+
+    <Modal v-if="pendingDelete" :title="`Delete “${pendingDelete.title}”?`" :width="420" @close="pendingDelete = null">
+      <p>The video file, any partial downloads and the subtitles will be removed from disk. This can't be undone.</p>
+      <template #footer>
+        <button @click="pendingDelete = null">Cancel</button>
+        <button class="danger" @click="confirmDelete">Delete</button>
+      </template>
+    </Modal>
   </aside>
 </template>
 
 <style scoped>
+li.deleting {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
 .library {
   display: flex;
   flex-direction: column;
