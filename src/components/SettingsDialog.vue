@@ -125,6 +125,16 @@ function onKeydown(e: KeyboardEvent) {
       <!-- Translation -->
       <template v-else-if="tab === 'translation'">
         <div class="field">
+          <label for="s-engine">Engine</label>
+          <div>
+            <select id="s-engine" v-model="form.translateEngine">
+              <option value="gemini">Gemini</option>
+              <option value="google">Google Translate</option>
+            </select>
+            <p class="hint">Gemini gives more natural dialogue. If it fails, Google Translate is used instead.</p>
+          </div>
+        </div>
+        <div class="field">
           <label for="s-to">Translate to</label>
           <div>
             <input id="s-to" v-model="form.translateTo" class="short" placeholder="ru" />
@@ -141,6 +151,21 @@ function onKeydown(e: KeyboardEvent) {
               The speaker button on a subtitle line reads it in clear English, offline. The first use
               downloads the speech model (~360 MB).
             </p>
+          </div>
+        </div>
+
+        <h3 class="group">Gemini</h3>
+        <div class="field">
+          <label for="s-gem">API key</label>
+          <div>
+            <input
+              id="s-gem"
+              v-model="form.geminiApiKey"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Required for Gemini"
+            />
+            <p class="hint">Get a free key at aistudio.google.com → Get API key. Without a key, Google Translate is used.</p>
           </div>
         </div>
 

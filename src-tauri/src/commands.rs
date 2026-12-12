@@ -12,7 +12,8 @@ use crate::media_server::MediaServer;
 use crate::movies::{self, Movie};
 use crate::settings::Settings;
 use crate::subtitles::{self, format, format::Cue, SubtitleCandidate, SubtitleQuery, SubtitleSearch};
-use crate::translate::{GoogleTranslate, GoogleTranslateFree, MyMemory, Translator, WithFallback};
+use crate::settings::TranslateEngine;
+use crate::translate::{Gemini, GoogleTranslate, GoogleTranslateFree, MyMemory, Translator, WithFallback};
 use crate::video::{DownloadProgress, VideoProvider, VideoSearchResult};
 use crate::AppState;
 
@@ -351,17 +352,29 @@ pub async fn translate_subtitles(
     let cues = format::parse(&format::decode(&std::fs::read(source)?));
     let texts: Vec<String> = cues.into_iter().map(|c| c.text).collect();
 
-    let (api_key, email) = {
+    let (engine, gemini_key, api_key, email) = {
         let settings = state.settings.lock().unwrap();
-        (settings.google_translate_api_key.trim().to_string(), settings.mymemory_email.trim().to_string())
+        (
+            settings.translate_engine,
+            settings.gemini_api_key.trim().to_string(),
+            settings.google_translate_api_key.trim().to_string(),
+            settings.mymemory_email.trim().to_string(),
+        )
     };
-    let translator: Box<dyn Translator> = if api_key.is_empty() {
+    let google: Box<dyn Translator> = if api_key.is_empty() {
         Box::new(WithFallback {
             primary: Box::new(GoogleTranslateFree::new()),
             fallback: Box::new(MyMemory::new(email)),
         })
     } else {
         Box::new(GoogleTranslate::new(api_key))
+    };
+    // Gemini without a key falls back to Google so translation keeps working.
+    let translator: Box<dyn Translator> = match engine {
+        TranslateEngine::Gemini if !gemini_key.is_empty() => {
+            Box::new(WithFallback { primary: Box::new(Gemini::new(gemini_key)), fallback: google })
+        }
+        _ => google,
     };
     let lines = translator.translate(&texts, &target).await?;
     std::fs::write(&cache, serde_json::to_vec(&lines)?)?;

@@ -29,6 +29,14 @@ const showShortcuts = ref(false);
 const sizes = ref<Record<string, number> | null>(null);
 const fullscreen = ref(false);
 const error = ref("");
+/** Short confirmation shown in a self-dismissing toast. */
+const notice = ref("");
+let noticeTimer: number | undefined;
+function notify(message: string) {
+  notice.value = message;
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => (notice.value = ""), 3500);
+}
 const loaded = ref(false);
 const player = ref<InstanceType<typeof VideoPlayer>>();
 const toolbar = ref<InstanceType<typeof AppToolbar>>();
@@ -196,7 +204,8 @@ async function onDownloaded(entry: LibraryEntry) {
   await select(entry);
 }
 
-function onDeleted(id: string) {
+function onDeleted(id: string, title: string) {
+  notify(`Deleted “${title}” with its subtitles`);
   const index = entries.value.findIndex((e) => e.id === id);
   entries.value = entries.value.filter((e) => e.id !== id);
   saveTranslation(id, null);
@@ -547,6 +556,7 @@ const hasSubtitleKeys = computed(() => !!settings.value && (!!settings.value.ope
     </div>
 
     <Toast v-if="error" :message="error" @dismiss="error = ''" />
+    <Toast v-else-if="notice" kind="info" :message="notice" @dismiss="notice = ''" />
 
     <SettingsDialog
       v-if="settingsTab && settings"

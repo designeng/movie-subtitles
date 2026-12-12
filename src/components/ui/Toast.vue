@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import Icon from "./Icon.vue";
 
-defineProps<{ message: string }>();
+defineProps<{ message: string; kind?: "error" | "info" }>();
 const emit = defineEmits<{ dismiss: [] }>();
 </script>
 
 <template>
-  <div class="toast" role="alert">
-    <Icon name="alert" :size="16" class="icon" />
+  <div class="toast" :role="kind === 'info' ? 'status' : 'alert'">
+    <Icon :name="kind === 'info' ? 'check' : 'alert'" :size="16" class="icon" :class="{ ok: kind === 'info' }" />
     <p class="message selectable">{{ message }}</p>
     <button class="ghost icon sm" title="Dismiss" aria-label="Dismiss" @click="emit('dismiss')">
       <Icon name="x" :size="14" />
@@ -37,6 +37,9 @@ const emit = defineEmits<{ dismiss: [] }>();
 .icon {
   margin-top: 3px;
   color: var(--danger);
+}
+.icon.ok {
+  color: var(--success, currentColor);
 }
 .message {
   flex: 1;

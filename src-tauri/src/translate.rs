@@ -3,6 +3,7 @@
 //! - `GoogleTranslate`: official Cloud Translation v2, needs an API key.
 //! - `GoogleTranslateFree`: the keyless `translate.googleapis.com` endpoint used by
 //!   browser extensions. Unofficial and rate-limited; fine for personal use only.
+//! - `Gemini`: Google Gemini via the Generative Language API, needs an API key.
 //! - `MyMemory`: keyless api.mymemory.translated.net, small daily quota; used as a
 //!   fallback when the free Google endpoint is blocked (see `WithFallback`).
 
@@ -133,6 +134,79 @@ impl Translator for GoogleTranslateFree {
                     out.push(self.translate_text(line, target).await?.trim().to_string());
                 }
             }
+        }
+        Ok(out)
+    }
+}
+
+pub struct Gemini {
+    client: Client,
+    api_key: String,
+}
+
+const GEMINI_MODEL: &str = "gemini-2.5-flash";
+const GEMINI_MAX_SEGMENTS: usize = 80;
+const GEMINI_MAX_CHARS: usize = 6_000;
+
+impl Gemini {
+    pub fn new(api_key: String) -> Self {
+        Self { client: Client::new(), api_key }
+    }
+
+    async fn translate_batch(&self, batch: &[String], target: &str) -> Result<Vec<String>> {
+        let prompt = format!(
+            "Translate these movie subtitle lines into the language with ISO 639-1 code \"{target}\". \
+             Keep the meaning, tone and speaker style natural for spoken dialogue. Do not merge or split lines. \
+             Return a JSON array of exactly {} strings, in the same order as the input array.\n\n{}",
+            batch.len(),
+            serde_json::to_string(batch)?
+        );
+        let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent");
+        let resp = self
+            .client
+            .post(url)
+            .header("x-goog-api-key", &self.api_key)
+            .json(&json!({
+                "contents": [{ "parts": [{ "text": prompt }] }],
+                "generationConfig": {
+                    "temperature": 0.2,
+                    "responseMimeType": "application/json",
+                    "responseSchema": { "type": "ARRAY", "items": { "type": "STRING" } },
+                    "thinkingConfig": { "thinkingBudget": 0 }
+                }
+            }))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(msg(format!(
+                "Gemini failed ({}): {}",
+                resp.status(),
+                resp.text().await.unwrap_or_default().chars().take(300).collect::<String>()
+            )));
+        }
+        let body: serde_json::Value = resp.json().await?;
+        let text = body["candidates"][0]["content"]["parts"][0]["text"]
+            .as_str()
+            .ok_or_else(|| msg("Gemini returned an empty response"))?;
+        let out: Vec<String> = serde_json::from_str(text).map_err(|_| msg("Gemini returned malformed JSON"))?;
+        if out.len() != batch.len() {
+            return Err(msg("Gemini returned an unexpected number of lines"));
+        }
+        Ok(out)
+    }
+}
+
+#[async_trait]
+impl Translator for Gemini {
+    async fn translate(&self, texts: &[String], target: &str) -> Result<Vec<String>> {
+        let mut out = Vec::with_capacity(texts.len());
+        for batch in batches_with(texts, GEMINI_MAX_SEGMENTS, GEMINI_MAX_CHARS) {
+            // One retry: the model occasionally drops or merges a line.
+            let lines = match self.translate_batch(batch, target).await {
+                Ok(lines) => lines,
+                Err(_) => self.translate_batch(batch, target).await?,
+            };
+            out.extend(lines);
         }
         Ok(out)
     }

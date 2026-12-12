@@ -13,6 +13,9 @@ pub struct Settings {
     pub subdl_api_key: String,
     /// Default subtitle language (ISO 639-1).
     pub language: String,
+    /// Engine used for subtitle translation.
+    pub translate_engine: TranslateEngine,
+    pub gemini_api_key: String,
     pub google_translate_api_key: String,
     /// Email sent to MyMemory (fallback translator) to raise its daily quota.
     pub mymemory_email: String,
@@ -25,6 +28,14 @@ pub struct Settings {
     pub show_files_info: bool,
     /// Voice used to read subtitle lines aloud (see `tts::VOICES`).
     pub tts_voice: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranslateEngine {
+    #[default]
+    Gemini,
+    Google,
 }
 
 /// Upper limit for downloaded video resolution.
@@ -57,6 +68,8 @@ impl Default for Settings {
             opensubtitles_password: String::new(),
             subdl_api_key: String::new(),
             language: "en".into(),
+            translate_engine: TranslateEngine::Gemini,
+            gemini_api_key: String::new(),
             google_translate_api_key: String::new(),
             mymemory_email: String::new(),
             translate_to: "ru".into(),

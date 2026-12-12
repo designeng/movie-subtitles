@@ -9,7 +9,7 @@ import { formatTime } from "../subtitles";
 import Icon from "./ui/Icon.vue";
 
 const props = defineProps<{ entries: LibraryEntry[]; selectedId: string | null; sizes: Record<string, number> | null }>();
-const emit = defineEmits<{ select: [entry: LibraryEntry]; deleted: [id: string]; error: [message: string] }>();
+const emit = defineEmits<{ select: [entry: LibraryEntry]; deleted: [id: string, title: string]; error: [message: string] }>();
 
 function formatSize(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
@@ -47,7 +47,7 @@ async function remove(entry: LibraryEntry) {
   if (!confirmed) return;
   try {
     await api.deleteEntry(entry.id);
-    emit("deleted", entry.id);
+    emit("deleted", entry.id, entry.title);
   } catch (e) {
     emit("error", String(e));
   }
