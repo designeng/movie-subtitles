@@ -19,7 +19,7 @@ release:
 	@test -n "$(strip $(VERSION))" || { echo "VERSION is empty: could not read the current version via node. Is node on PATH?"; exit 1; }
 	@test -z "$$(git status --porcelain)" || { echo "Working tree is not clean"; exit 1; }
 	@! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null || { echo "Tag $(TAG) already exists"; exit 1; }
-	sed -i '' 's/"version": "$(CURRENT)"/"version": "$(VERSION)"/' package.json src-tauri/tauri.conf.json
+	sed -i '' -E '1,10s/"version": "[^"]*"/"version": "$(VERSION)"/' package.json src-tauri/tauri.conf.json
 	sed -i '' '1,/^version = /s/^version = ".*"/version = "$(VERSION)"/' src-tauri/Cargo.toml
 	cargo update -p movie-subtitles --offline --manifest-path src-tauri/Cargo.toml
 	git commit -am "Release $(TAG)"
@@ -43,7 +43,7 @@ install:
 		rm -rf "$(APP)" && \
 		mv "$$tmp/Movie Subtitles.app" /Applications/ && \
 		xattr -dr com.apple.quarantine "$(APP)" && \
-		echo "Installed $(APP)"
+		echo "Installed $(APP) version $$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$(APP)/Contents/Info.plist")"
 
 open:
 	@test -d "$(APP)" || $(MAKE) install
