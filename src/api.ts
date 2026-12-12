@@ -82,6 +82,8 @@ export interface Settings {
   opensubtitlesPassword: string;
   subdlApiKey: string;
   language: string;
+  translateEngine: "gemini" | "google";
+  geminiApiKey: string;
   googleTranslateApiKey: string;
   mymemoryEmail: string;
   translateTo: string;
