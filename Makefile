@@ -10,6 +10,10 @@ CURRENT := $(shell node -p "require('./src-tauri/tauri.conf.json').version")
 VERSION ?= $(shell node -p "'$(CURRENT)'.split('.').map((n, i) => i == 2 ? +n + 1 : n).join('.')")
 TAG := v$(VERSION)
 
+ifeq ($(strip $(VERSION)),)
+$(error VERSION is empty: could not read the current version via node. Is node on PATH?)
+endif
+
 dev:
 	pnpm tauri dev
 
