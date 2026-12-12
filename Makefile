@@ -1,23 +1,22 @@
-.PHONY: dev release install install-local
+.PHONY: dev release install install-local open
 
 # make dev                   — run the app in development mode (tauri dev)
 # make install               — install the latest GitHub release into /Applications (macOS)
 # make install VERSION=0.1.7 — install a specific release
+# make open                 — open the installed app (installs the latest release first if missing)
 # make install-local         — build the app from source and install it into /Applications (macOS)
 # make release               — bump patch (0.1.0 → 0.1.1), commit, tag and push
 # make release VERSION=0.2.0 — same, with an explicit version
-CURRENT := $(shell node -p "require('./src-tauri/tauri.conf.json').version")
+# Lazy (=) so node is only needed by `make release`, not by install/open.
+CURRENT = $(shell node -p "require('./src-tauri/tauri.conf.json').version")
 VERSION ?= $(shell node -p "'$(CURRENT)'.split('.').map((n, i) => i == 2 ? +n + 1 : n).join('.')")
-TAG := v$(VERSION)
-
-ifeq ($(strip $(VERSION)),)
-$(error VERSION is empty: could not read the current version via node. Is node on PATH?)
-endif
+TAG = v$(VERSION)
 
 dev:
 	pnpm tauri dev
 
 release:
+	@test -n "$(strip $(VERSION))" || { echo "VERSION is empty: could not read the current version via node. Is node on PATH?"; exit 1; }
 	@test -z "$$(git status --porcelain)" || { echo "Working tree is not clean"; exit 1; }
 	@! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null || { echo "Tag $(TAG) already exists"; exit 1; }
 	sed -i '' 's/"version": "$(CURRENT)"/"version": "$(VERSION)"/' package.json src-tauri/tauri.conf.json
@@ -45,6 +44,10 @@ install:
 		mv "$$tmp/Movie Subtitles.app" /Applications/ && \
 		xattr -dr com.apple.quarantine "$(APP)" && \
 		echo "Installed $(APP)"
+
+open:
+	@test -d "$(APP)" || $(MAKE) install
+	open "$(APP)"
 
 BUNDLE_DIR := src-tauri/target/release/bundle/macos
 
