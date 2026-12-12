@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Menu } from "@tauri-apps/api/menu";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { computed, nextTick, ref } from "vue";
 import { api, type LibraryEntry } from "../api";
 import { hasMod, isMac, revealLabel } from "../platform";
 import { formatTime } from "../subtitles";
+import ContextMenu, { type MenuItem } from "./ui/ContextMenu.vue";
 import Icon from "./ui/Icon.vue";
 import Modal from "./ui/Modal.vue";
 
@@ -63,25 +63,33 @@ async function confirmDelete() {
   }
 }
 
-/** Native context menu, same actions as the row's ⋯ button. */
-async function showMenu(entry: LibraryEntry) {
-  try {
-    const menu = await Menu.new({
-      items: [
-        { id: "reveal", text: revealLabel, action: () => reveal(entry) },
-        { item: "Separator" },
-        { id: "delete", text: "Delete…", action: () => remove(entry) },
-      ],
-    });
-    await menu.popup();
-  } catch (e) {
-    emit("error", String(e));
-  }
+/** In-app context menu, shared by right-click and the row's ⋯ button. */
+const menu = ref<{ entry: LibraryEntry; x: number; y: number } | null>(null);
+const menuItems: MenuItem[] = [
+  { id: "reveal", label: revealLabel, icon: "folder" },
+  { id: "delete", label: "Delete…", icon: "trash", danger: true, separatorBefore: true },
+];
+
+function showMenu(entry: LibraryEntry, e: MouseEvent) {
+  menu.value = { entry, x: e.clientX, y: e.clientY };
 }
 
-function onContextMenu(entry: LibraryEntry) {
+function onMenuSelect(id: string) {
+  const entry = menu.value?.entry;
+  menu.value = null;
+  if (!entry) return;
+  if (id === "reveal") reveal(entry);
+  else if (id === "delete") remove(entry);
+}
+
+function onContextMenu(entry: LibraryEntry, e: MouseEvent) {
   if (entry.id !== props.selectedId) emit("select", entry);
-  showMenu(entry);
+  showMenu(entry, e);
+}
+
+function onMoreClick(entry: LibraryEntry, e: MouseEvent) {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  menu.value = { entry, x: r.left, y: r.bottom + 4 };
 }
 
 const list = ref<HTMLElement>();
@@ -144,7 +152,7 @@ async function onKeydown(e: KeyboardEvent) {
         :aria-selected="entry.id === selectedId"
         :class="{ selected: entry.id === selectedId, deleting: entry.id === deletingId }"
         @click="emit('select', entry)"
-        @contextmenu.prevent="onContextMenu(entry)"
+        @contextmenu.prevent="onContextMenu(entry, $event)"
       >
         <div class="info">
           <div class="title truncate" :title="entry.title">{{ entry.title }}</div>
@@ -173,12 +181,14 @@ async function onKeydown(e: KeyboardEvent) {
           title="More actions"
           aria-label="More actions"
           tabindex="-1"
-          @click.stop="showMenu(entry)"
+          @click.stop="onMoreClick(entry, $event)"
         >
           <Icon name="more" :size="14" />
         </button>
       </li>
     </ul>
+
+    <ContextMenu v-if="menu" :items="menuItems" :x="menu.x" :y="menu.y" @select="onMenuSelect" @close="menu = null" />
 
     <Modal v-if="pendingDelete" :title="`Delete “${pendingDelete.title}”?`" :width="420" @close="pendingDelete = null">
       <p>The video file, any partial downloads and the subtitles will be removed from disk. This can't be undone.</p>
