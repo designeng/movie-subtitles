@@ -37,6 +37,19 @@ pub fn ffmpeg() -> Result<PathBuf> {
         .ok_or_else(|| msg("ffmpeg not found. Install it with `brew install ffmpeg`."))
 }
 
+/// ffsubsync (`pip install ffsubsync`), which aligns subtitles to the audio track.
+/// pipx and `pip --user` install into `~/.local/bin`, which a GUI app doesn't see on PATH.
+pub fn ffsubsync() -> Result<PathBuf> {
+    let local = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin"));
+    env_override("ffsubsync")
+        .or_else(|| ["ffs", "ffsubsync"].iter().find_map(|n| find_in_path(n)))
+        .or_else(|| {
+            let dir = local?;
+            ["ffs", "ffsubsync"].iter().map(|n| dir.join(n)).find(|p| p.is_file())
+        })
+        .ok_or_else(|| msg("ffsubsync not found. Install it with `pipx install ffsubsync`."))
+}
+
 /// Returns a verified yt-dlp binary, downloading the pinned release on first use.
 /// `MOVIE_SUBTITLES_YT_DLP` overrides the managed binary.
 pub async fn yt_dlp(bin_dir: &Path) -> Result<PathBuf> {

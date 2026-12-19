@@ -230,6 +230,12 @@ async function onSubtitlesLoaded(loadedCues: Cue[]) {
   selected.value = entries.value.find((e) => e.id === selected.value?.id) ?? null;
 }
 
+function onSubtitlesSynced(syncedCues: Cue[]) {
+  // Same lines in the same order, so translations stay valid; the offset is folded in.
+  cues.value = syncedCues;
+  offsetMs.value = 0;
+}
+
 function onSubtitlesRemoved(entry: LibraryEntry) {
   cues.value = [];
   translations.value = null;
@@ -490,8 +496,7 @@ const hasSubtitleKeys = computed(() => !!settings.value && (!!settings.value.ope
             <p class="muted">
               <template v-if="entries.length">Choose a movie from the library, or find a new one.</template>
               <template v-else>
-                Search for a movie by its title in any language — the original is found automatically — or paste a
-                link from YouTube, VK Video or OK.ru.
+                Search for a movie by its title in any language — the original is found automatically
               </template>
             </p>
             <div class="welcome-actions">
@@ -522,6 +527,7 @@ const hasSubtitleKeys = computed(() => !!settings.value && (!!settings.value.ope
         :translations="translations"
         @loaded="onSubtitlesLoaded"
         @removed="onSubtitlesRemoved"
+        @synced="onSubtitlesSynced"
         @seek="player?.seek($event)"
         @speak="player?.pause()"
         @set-offset="offsetMs = $event"
