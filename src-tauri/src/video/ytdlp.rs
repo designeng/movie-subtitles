@@ -19,8 +19,8 @@ use crate::tools;
 const FORMAT_SORT_TAIL: &str = "fps,vcodec:h264,acodec:aac";
 /// WKWebView plays MP4 files through AVFoundation, which on older macOS (12 and earlier)
 /// decodes neither VP9 nor Opus, and AV1 only with a hardware decoder (M3+). So prefer
-/// H.264 + AAC, then muxed formats of unknown codecs that are not VP9/AV1/Opus (ok.ru's
-/// HLS streams), and fall back to anything only when nothing else exists.
+/// H.264 + AAC, then muxed formats of unknown codecs that are not VP9/AV1/Opus (e.g. HLS
+/// streams), and fall back to anything only when nothing else exists.
 const FORMAT: &str = "bv*[vcodec~='^(avc|h264)']+ba[acodec~='^(mp4a|aac)']\
      /b[vcodec!~=?'^(vp|av01)'][acodec!~=?'^(opus|vorbis)']\
      /bv*[vcodec!^=av01]+ba/b";
@@ -30,6 +30,7 @@ const SEARCH_LIMIT: &str = "20";
 
 pub struct YtDlpProvider {
     id: &'static str,
+    /// Hosts this provider handles; empty means any host (generic fallback).
     hosts: &'static [&'static str],
     bin_dir: PathBuf,
     /// Search results page URL with a `{query}` placeholder.
@@ -44,6 +45,14 @@ impl YtDlpProvider {
     pub fn with_search(mut self, url_template: &'static str) -> Self {
         self.search_url = Some(url_template);
         self
+    }
+
+    /// The generic provider is keyed by yt-dlp's extractor so ids from different sites don't collide.
+    fn video_provider(&self, info: &Value) -> String {
+        match info["extractor_key"].as_str() {
+            Some(key) if self.hosts.is_empty() => key.to_lowercase(),
+            _ => self.id.to_string(),
+        }
     }
 
     fn search_result(&self, entry: &Value) -> Option<VideoSearchResult> {
@@ -71,7 +80,7 @@ impl VideoProvider for YtDlpProvider {
     }
 
     fn supports(&self, url: &Url) -> bool {
-        host_matches(url, self.hosts)
+        self.hosts.is_empty() || host_matches(url, self.hosts)
     }
 
     async fn info(&self, url: &str) -> Result<VideoInfo> {
@@ -88,7 +97,7 @@ impl VideoProvider for YtDlpProvider {
         let v: Value = serde_json::from_slice(&out.stdout)?;
         let id = v["id"].as_str().ok_or_else(|| msg("yt-dlp returned no video id"))?;
         Ok(VideoInfo {
-            provider: self.id.to_string(),
+            provider: self.video_provider(&v),
             id: id.to_string(),
             title: v["title"].as_str().unwrap_or(id).to_string(),
             duration: v["duration"].as_f64(),

@@ -20,7 +20,7 @@ const totalSize = computed(() =>
   props.sizes ? formatSize(Object.values(props.sizes).reduce((a, b) => a + b, 0)) : "",
 );
 
-const PROVIDERS: Record<string, string> = { youtube: "YouTube", vk: "VK Video", ok: "OK.ru" };
+const PROVIDERS: Record<string, string> = { youtube: "YouTube" };
 const providerName = (p: string) => PROVIDERS[p.toLowerCase()] ?? p;
 
 /** The filter appears once the library is long enough to need it. */

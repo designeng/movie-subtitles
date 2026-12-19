@@ -238,7 +238,7 @@ defineExpose({
         <span class="spinner" /> Searching YouTube for “{{ movie ? movieQuery(movie) : typedQuery }}”…
       </div>
       <div v-else-if="results && !results.length" class="state muted">
-        Nothing found on YouTube. Try the original title, or paste a link from VK Video or OK.ru.
+        Nothing found on YouTube. Try the original title, or paste a link from any site supported by yt-dlp.
       </div>
       <ul v-else-if="results" ref="list" class="results" role="listbox">
         <li

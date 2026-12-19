@@ -90,8 +90,8 @@ impl Registry {
                         // `sp` limits results to videos longer than 20 minutes.
                         .with_search("https://www.youtube.com/results?search_query={query}&sp=EgIYAg%3D%3D"),
                 ),
-                Box::new(YtDlpProvider::new("vk", &["vk.com", "vk.ru", "vkvideo.ru"], bin_dir)),
-                Box::new(YtDlpProvider::new("ok", &["ok.ru", "odnoklassniki.ru"], bin_dir)),
+                // Fallback for every other site: yt-dlp supports many extractors.
+                Box::new(YtDlpProvider::new("web", &[], bin_dir)),
             ],
         }
     }
