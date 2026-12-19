@@ -1,6 +1,6 @@
 # Movie Subtitles
 
-Tauri 2 + Vue 3 + TypeScript приложение: скачивает фильм с YouTube / VK Video / OK.ru,
+Tauri 2 + Vue 3 + TypeScript приложение: скачивает фильм с YouTube (или любого сайта, поддерживаемого yt-dlp),
 находит субтитры (OpenSubtitles.com, SubDL.com), показывает их поверх плеера и позволяет
 вручную сдвигать таймлайн субтитров. Есть перевод субтитров (Google Cloud Translation).
 
@@ -48,7 +48,7 @@ make install-local
 
 ## Структура
 
-- `src-tauri/src/video/` — провайдеры видео (`VideoProvider`), сейчас yt-dlp для YouTube, VK и OK.ru
+- `src-tauri/src/video/` — провайдеры видео (`VideoProvider`), yt-dlp: YouTube (с поиском) и универсальный провайдер для остальных сайтов
 - `src-tauri/src/subtitles/` — провайдеры субтитров (`SubtitleProvider`), парсер SRT/VTT
 - `src-tauri/src/movies.rs` — поиск оригинального названия и года фильма по названию на любом языке (Wikidata, без ключа)
 - `src-tauri/src/translate.rs` — перевод (`Translator`)
