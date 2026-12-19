@@ -2,7 +2,8 @@
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type Cue, type LibraryEntry, type SubtitleCandidate, type SubtitleMode } from "../api";
-import { isMac } from "../platform";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { isMac, revealLabel } from "../platform";
 import { cueIndexAt, formatTime } from "../subtitles";
 import Icon from "./ui/Icon.vue";
 import Segmented from "./ui/Segmented.vue";
@@ -187,17 +188,55 @@ async function loadLink() {
 }
 
 const syncing = ref(false);
+/** Outcome of the last sync (shown under the subtitle source, on every tab). */
+const syncNotice = ref<{ kind: "ok" | "error"; text: string } | null>(null);
+
+watch(() => props.entry.id, () => (syncNotice.value = null));
+
+/** "+2.3 s", "-0.5 s". */
+function signedSeconds(ms: number): string {
+  return `${ms < 0 ? "-" : "+"}${(Math.abs(ms) / 1000).toFixed(1)} s`;
+}
+
+/** Describes how far the lines moved: one shift, or a range when different parts moved differently. */
+function describeSync(before: Cue[], after: Cue[]): string {
+  const shifts = after.map((c, i) => c.startMs - (before[i]?.startMs ?? c.startMs));
+  const sorted = [...shifts].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  // Shifts within 100 ms of each other count as one piece.
+  let pieces = 0;
+  shifts.forEach((d, i) => {
+    if (i === 0 || Math.abs(d - shifts[i - 1]) > 100) pieces++;
+  });
+  if (shifts.every((d) => Math.abs(d) < 100)) return "Synced: the subtitles already matched the audio, nothing moved.";
+  if (pieces <= 1) return `Synced: all lines shifted by ${signedSeconds(median)}.`;
+  const lo = sorted[0] ?? 0;
+  const hi = sorted[sorted.length - 1] ?? 0;
+  return `Synced: ${pieces} parts shifted separately (from ${signedSeconds(lo)} to ${signedSeconds(hi)}).`;
+}
 
 /** Aligns the subtitles to the speech in the audio track. */
 async function syncToAudio() {
   syncing.value = true;
-  error.value = "";
+  syncNotice.value = null;
+  const before = props.cues.map((c) => ({ ...c, startMs: c.startMs + props.offsetMs }));
   try {
-    emit("synced", await api.syncSubtitles(props.entry.id));
+    const after = await api.syncSubtitles(props.entry.id);
+    syncNotice.value = { kind: "ok", text: describeSync(before, after) };
+    emit("synced", after);
   } catch (e) {
-    error.value = String(e);
+    syncNotice.value = { kind: "error", text: String(e) };
   } finally {
     syncing.value = false;
+  }
+}
+
+async function revealSubtitles() {
+  if (!props.entry.subtitlePath) return;
+  try {
+    await revealItemInDir(props.entry.subtitlePath);
+  } catch (e) {
+    syncNotice.value = { kind: "error", text: String(e) };
   }
 }
 
@@ -403,8 +442,25 @@ defineExpose({
       >
         <Icon name="timer" :size="14" />
       </button>
+      <button
+        class="ghost icon sm"
+        :title="`${revealLabel}: subtitle file`"
+        aria-label="Show subtitle file in file manager"
+        :disabled="!entry.subtitlePath"
+        @click="revealSubtitles"
+      >
+        <Icon name="folder" :size="14" />
+      </button>
       <button class="ghost danger icon sm" title="Remove subtitles…" aria-label="Remove subtitles" @click="removeSubtitles">
         <Icon name="trash" :size="14" />
+      </button>
+    </div>
+
+    <div v-if="syncNotice" class="notice sync-notice" :class="{ error: syncNotice.kind === 'error' }">
+      <Icon :name="syncNotice.kind === 'ok' ? 'check' : 'alert'" :size="14" />
+      <span class="grow">{{ syncNotice.text }}</span>
+      <button class="ghost icon sm" title="Dismiss" aria-label="Dismiss message" @click="syncNotice = null">
+        <Icon name="x" :size="12" />
       </button>
     </div>
 
@@ -642,6 +698,9 @@ defineExpose({
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
+}
+.sync-notice {
+  margin: 0 var(--s-3) var(--s-2);
 }
 .source-icon {
   color: var(--accent-text);
