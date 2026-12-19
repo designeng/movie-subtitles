@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { api, type Cue, type LibraryEntry, type SubtitleCandidate, type SubtitleMode } from "../api";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { isMac, revealLabel } from "../platform";
-import { cueIndexAt, formatTime } from "../subtitles";
+import { cueIndexAt, formatTime, parseTime } from "../subtitles";
 import Icon from "./ui/Icon.vue";
 import Segmented from "./ui/Segmented.vue";
 
@@ -405,6 +405,26 @@ async function speak(cue: Cue, index: number) {
   }
 }
 
+// Double-click a line's time to type where it should be: every line shifts by the same amount.
+const editingIndex = ref<number | null>(null);
+const editText = ref("");
+
+async function editTime(cue: Cue, index: number) {
+  editingIndex.value = index;
+  editText.value = formatTime(cue.startMs + props.offsetMs);
+  await nextTick();
+  const input = list.value?.querySelector<HTMLInputElement>(".time-input");
+  input?.focus();
+  input?.select();
+}
+
+function commitTime(cue: Cue) {
+  if (editingIndex.value === null) return;
+  const ms = parseTime(editText.value);
+  editingIndex.value = null;
+  if (ms !== null) emit("setOffset", ms - cue.startMs);
+}
+
 function onLineClick(e: MouseEvent, cue: Cue, index: number) {
   if (e.shiftKey && (e.metaKey || e.ctrlKey)) syncHere(cue, index);
   else emit("seek", cue.startMs + props.offsetMs);
@@ -554,7 +574,23 @@ defineExpose({
           @click="onLineClick($event, cue, index)"
           @mousedown="$event.shiftKey && $event.preventDefault()"
         >
-          <span class="time tabular">{{ formatTime(cue.startMs + offsetMs) }}</span>
+          <input
+            v-if="editingIndex === index"
+            v-model="editText"
+            class="time time-input tabular"
+            aria-label="Line time"
+            @click.stop
+            @keydown.enter.prevent="commitTime(cue)"
+            @keydown.esc.prevent="editingIndex = null"
+            @blur="commitTime(cue)"
+          />
+          <span
+            v-else
+            class="time tabular"
+            title="Double-click to set this line's time (all lines shift)"
+            @dblclick.stop="editTime(cue, index)"
+            >{{ formatTime(cue.startMs + offsetMs) }}</span
+          >
           <span class="text">
             <template v-if="showOriginal(index)">{{ cue.text }}</template>
             <span v-if="showTranslation(index)" class="tr">{{ translations?.[index] }}</span>
@@ -821,6 +857,11 @@ section {
   padding-top: 1px;
   font-size: var(--fs-xs);
   color: var(--text-tertiary);
+}
+.time-input {
+  width: 64px;
+  padding: 0 2px;
+  height: auto;
 }
 .current .time {
   color: var(--accent-text);

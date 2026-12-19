@@ -54,3 +54,11 @@ export function formatTime(ms: number): string {
   const ss = String(s).padStart(2, "0");
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
+
+/** Parses "h:mm:ss", "mm:ss" or "ss" (fractions and a comma decimal allowed) into ms; null if invalid. */
+export function parseTime(text: string): number | null {
+  const parts = text.trim().replace(",", ".").split(":");
+  if (parts.length > 3 || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) return null;
+  const seconds = parts.reduce((acc, p) => acc * 60 + Number(p), 0);
+  return Math.round(seconds * 1000);
+}
