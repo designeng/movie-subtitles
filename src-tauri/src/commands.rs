@@ -11,6 +11,7 @@ use crate::library::{remove_files_with_prefix, LibraryEntry};
 use crate::media_server::MediaServer;
 use crate::movies::{self, Movie};
 use crate::settings::Settings;
+use crate::tools;
 use crate::subtitles::{self, format, format::Cue, SubtitleCandidate, SubtitleQuery, SubtitleSearch};
 use crate::settings::TranslateEngine;
 use crate::translate::{Gemini, GoogleTranslate, GoogleTranslateFree, MyMemory, Translator, WithFallback};
@@ -287,6 +288,53 @@ pub fn remove_subtitles(state: State<'_, AppState>, entry_id: String) -> Result<
         e.subtitle_label = None;
         e.offset_ms = 0;
     })
+}
+
+/// Aligns the loaded subtitles to the video's audio with ffsubsync and saves the
+/// result in place. The cues keep their order, so translations stay valid, and the
+/// manual offset is folded in and reset to 0.
+#[tauri::command]
+pub async fn sync_subtitles(state: State<'_, AppState>, entry_id: String) -> Result<Vec<Cue>> {
+    let entry = state.library.lock().unwrap().get(&entry_id)?.clone();
+    let path = entry.subtitle_path.clone().ok_or_else(|| msg("This movie has no subtitles"))?;
+    let cues = format::parse(&format::decode(&std::fs::read(&path)?));
+    let ffsubsync = tools::ffsubsync()?;
+    // ffsubsync calls `ffmpeg` by name; GUI apps may not have Homebrew on PATH.
+    let ffmpeg_dir = tools::ffmpeg()?.parent().map(|p| p.to_path_buf());
+
+    let work = state.data_dir.join("sync");
+    tokio::fs::create_dir_all(&work).await?;
+    let input = work.join(format!("{entry_id}.in.srt"));
+    let output = work.join(format!("{entry_id}.out.srt"));
+    std::fs::write(&input, format::to_srt(&cues, entry.offset_ms))?;
+
+    let mut cmd = tokio::process::Command::new(ffsubsync);
+    cmd.arg(&entry.video_path).arg("-i").arg(&input).arg("-o").arg(&output);
+    if let (Some(dir), Some(path_var)) = (ffmpeg_dir, std::env::var_os("PATH")) {
+        let mut dirs = vec![dir];
+        dirs.extend(std::env::split_paths(&path_var));
+        cmd.env("PATH", std::env::join_paths(dirs).map_err(|e| msg(e.to_string()))?);
+    }
+    let result = cmd.stdin(std::process::Stdio::null()).kill_on_drop(true).output().await;
+    let synced = result.map_err(Into::into).and_then(|out| {
+        if !out.status.success() {
+            let log = String::from_utf8_lossy(&out.stderr);
+            let tail: Vec<_> = log.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
+            return Err(msg(format!("ffsubsync failed: {}", tail.join("\n"))));
+        }
+        let bytes = std::fs::read(&output).map_err(|_| msg("ffsubsync produced no output"))?;
+        Ok(format::parse(&format::decode(&bytes)))
+    });
+    let _ = std::fs::remove_file(&input);
+    let _ = std::fs::remove_file(&output);
+
+    let synced = synced?;
+    if synced.len() != cues.len() {
+        return Err(msg("ffsubsync changed the number of subtitle lines; keeping the original"));
+    }
+    std::fs::write(&path, format::to_srt(&synced, 0))?;
+    state.library.lock().unwrap().update(&entry_id, |e| e.offset_ms = 0)?;
+    Ok(synced)
 }
 
 #[tauri::command]
