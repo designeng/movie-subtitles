@@ -129,6 +129,8 @@ export const api = {
   localSubtitles: (entryId: string) => invoke<string[]>("local_subtitles", { entryId }),
   getSubtitles: (entryId: string) => invoke<Cue[] | null>("get_subtitles", { entryId }),
   removeSubtitles: (entryId: string) => invoke<LibraryEntry>("remove_subtitles", { entryId }),
+  /** Aligns the subtitles to the speech in the audio; resets the manual offset. */
+  syncSubtitles: (entryId: string) => invoke<Cue[]>("sync_subtitles", { entryId }),
   setOffset: (entryId: string, offsetMs: number) => invoke<void>("set_offset", { entryId, offsetMs }),
   setPosition: (entryId: string, positionMs: number) =>
     invoke<void>("set_position", { entryId, positionMs }),

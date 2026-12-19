@@ -6,11 +6,13 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_notification::NotificationExt;
 use url::Url;
 
+use crate::align;
 use crate::error::{msg, Result};
 use crate::library::{remove_files_with_prefix, LibraryEntry};
 use crate::media_server::MediaServer;
 use crate::movies::{self, Movie};
 use crate::settings::Settings;
+use crate::tools;
 use crate::subtitles::{self, format, format::Cue, SubtitleCandidate, SubtitleQuery, SubtitleSearch};
 use crate::settings::TranslateEngine;
 use crate::translate::{Gemini, GoogleTranslate, GoogleTranslateFree, MyMemory, Translator, WithFallback};
@@ -287,6 +289,33 @@ pub fn remove_subtitles(state: State<'_, AppState>, entry_id: String) -> Result<
         e.subtitle_label = None;
         e.offset_ms = 0;
     })
+}
+
+/// Aligns the loaded subtitles to the video's speech and saves the result in place.
+/// Lines keep their order, so translations stay valid; the manual offset is folded in
+/// and reset to 0.
+#[tauri::command]
+pub async fn sync_subtitles(state: State<'_, AppState>, entry_id: String) -> Result<Vec<Cue>> {
+    let entry = state.library.lock().unwrap().get(&entry_id)?.clone();
+    let path = entry.subtitle_path.clone().ok_or_else(|| msg("This movie has no subtitles"))?;
+    let mut cues = format::parse(&format::decode(&std::fs::read(&path)?));
+    for cue in &mut cues {
+        cue.start_ms += entry.offset_ms;
+        cue.end_ms += entry.offset_ms;
+    }
+    let ffmpeg = tools::ffmpeg()?;
+    let video = entry.video_path.clone();
+
+    let synced = tokio::task::spawn_blocking(move || {
+        let speech = align::speech_spans(&ffmpeg, &video)?;
+        Ok::<_, crate::error::AppError>(align::align_cues(&speech, &cues))
+    })
+    .await
+    .map_err(|e| msg(format!("Sync failed: {e}")))??;
+
+    std::fs::write(&path, format::to_srt(&synced, 0))?;
+    state.library.lock().unwrap().update(&entry_id, |e| e.offset_ms = 0)?;
+    Ok(synced)
 }
 
 #[tauri::command]

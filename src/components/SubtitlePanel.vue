@@ -27,6 +27,8 @@ const emit = defineEmits<{
   /** A line is about to be read aloud: the video should stop talking over it. */
   speak: [];
   setOffset: [ms: number];
+  /** Subtitles were re-timed in place: same lines, new times, offset reset. */
+  synced: [cues: Cue[]];
   translated: [lines: string[], target: string];
 }>();
 
@@ -181,6 +183,21 @@ async function loadLink() {
     error.value = String(e);
   } finally {
     loadingLink.value = false;
+  }
+}
+
+const syncing = ref(false);
+
+/** Aligns the subtitles to the speech in the audio track. */
+async function syncToAudio() {
+  syncing.value = true;
+  error.value = "";
+  try {
+    emit("synced", await api.syncSubtitles(props.entry.id));
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    syncing.value = false;
   }
 }
 
@@ -377,6 +394,15 @@ defineExpose({
     <div v-if="entry.subtitleLabel" class="source">
       <Icon name="captions" :size="14" class="source-icon" />
       <span class="truncate grow" :title="entry.subtitlePath ?? entry.subtitleLabel">{{ entry.subtitleLabel }}</span>
+      <button
+        class="ghost icon sm"
+        :disabled="syncing"
+        :title="syncing ? 'Syncing to audio… this can take a few minutes' : 'Sync to audio'"
+        aria-label="Sync subtitles to audio"
+        @click="syncToAudio"
+      >
+        <Icon name="timer" :size="14" />
+      </button>
       <button class="ghost danger icon sm" title="Remove subtitles…" aria-label="Remove subtitles" @click="removeSubtitles">
         <Icon name="trash" :size="14" />
       </button>

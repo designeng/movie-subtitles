@@ -44,11 +44,18 @@ make install-local
 В списке строк кнопка ⏱ выравнивает все субтитры по строке, которая звучит сейчас.
 Файл `.srt` / `.vtt` можно перетащить в окно — он загрузится для выбранного фильма.
 
+Кнопка ⏱ в шапке панели субтитров («Sync to audio») выравнивает субтитры по звуку: ffmpeg достаёт аудио, WebRTC VAD находит речь, [alass](https://github.com/kaegi/alass) подбирает сдвиги (в том числе разные для разных частей фильма). Язык субтитров не важен.
+
 ## Структура
 
 - `src-tauri/src/video/` — провайдеры видео (`VideoProvider`), сейчас yt-dlp для YouTube, VK и OK.ru
 - `src-tauri/src/subtitles/` — провайдеры субтитров (`SubtitleProvider`), парсер SRT/VTT
 - `src-tauri/src/movies.rs` — поиск оригинального названия и года фильма по названию на любом языке (Wikidata, без ключа)
 - `src-tauri/src/translate.rs` — перевод (`Translator`)
+- `src-tauri/src/align.rs` — выравнивание субтитров по звуку (ffmpeg + WebRTC VAD + `alass-core`)
 - `src-tauri/src/library.rs` — библиотека фильмов; удаление чистит видео, фрагменты, субтитры и переводы
 - Данные: `~/Library/Application Support/com.savenok.moviesubtitles/`
+
+## Лицензия
+
+GPL-3.0 (см. `LICENSE`): проект использует `alass-core`, который распространяется под GPL-3.0.
