@@ -1,3 +1,4 @@
+mod align;
 mod commands;
 mod error;
 mod library;
@@ -85,6 +86,7 @@ pub fn run() {
             commands::local_subtitles,
             commands::get_subtitles,
             commands::remove_subtitles,
+            commands::sync_subtitles,
             commands::set_offset,
             commands::set_position,
             commands::translate_subtitles,
