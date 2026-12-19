@@ -1,4 +1,4 @@
-.PHONY: dev release install install-local open
+.PHONY: dev release install install-local open clean-branches
 
 # make dev                   — run the app in development mode (tauri dev)
 # make install               — install the latest GitHub release into /Applications (macOS)
@@ -59,3 +59,28 @@ install-local:
 	cp -R "$(BUNDLE_DIR)/Movie Subtitles.app" /Applications/
 	@xattr -dr com.apple.quarantine "$(APP)" 2>/dev/null || true
 	@echo "Installed $(APP)"
+
+# Deletes local branches already merged into $(BASE). Only branches whose tip
+# is reachable from $(BASE) are selected, so no work is lost; `-D` is used
+# because `-d` also compares against the branch's own upstream and refuses
+# when the remote copy is stale. Skips main/master, the current branch and
+# branches checked out in other worktrees. Squash-merged branches are not
+# detected by git; delete those by hand.
+# make clean-branches BASE=origin/main
+BASE ?= origin/main
+
+clean-branches:
+	@set -e; \
+	git fetch --prune origin; \
+	current=$$(git rev-parse --abbrev-ref HEAD); \
+	branches=$$(git for-each-ref --merged "$(BASE)" --format='%(refname:short)' refs/heads \
+		| grep -v -x -e main -e master -e "$$current" || true); \
+	worktrees=$$(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'); \
+	found=0; \
+	for b in $$branches; do \
+		if echo "$$worktrees" | grep -q -x -F "$$b"; then \
+			echo "Skipping $$b (checked out in a worktree)"; continue; \
+		fi; \
+		git branch -D "$$b" || echo "Failed to delete $$b"; found=1; \
+	done; \
+	if [ "$$found" = 0 ]; then echo "No merged local branches to delete."; fi
